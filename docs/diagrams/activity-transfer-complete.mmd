@@ -1,0 +1,71 @@
+flowchart TD
+    Start([Bắt đầu]) --> Login{Đã đăng nhập?}
+    Login -- Chưa --> AuthScreen[Màn hình đăng nhập]
+    AuthScreen --> AuthCheck{Xác thực thành công?}
+    AuthCheck -- Không --> AuthScreen
+    AuthCheck -- Có --> Dashboard
+    Login -- Rồi --> Dashboard[Dashboard / Home]
+
+    Dashboard --> SelectAction{Chọn tính năng}
+    SelectAction --> SendMoney[Chuyển tiền]
+    SelectAction --> ReceiveMoney[Nhận tiền]
+    SelectAction --> ViewHistory[Xem lịch sử]
+
+    SendMoney --> InputRecipient[Nhập SĐT / Email<br/>người nhận]
+    InputRecipient --> LookupAPI[API: Lookup recipient]
+    LookupAPI --> RecipientFound{Tìm thấy<br/>người nhận?}
+    RecipientFound -- Không --> ShowError1[Hiển thị lỗi:<br/>Không tìm thấy]
+    ShowError1 --> InputRecipient
+    RecipientFound -- Có --> ShowRecipientInfo[Hiển thị thông tin<br/>người nhận]
+    ShowRecipientInfo --> InputAmount[Nhập số tiền +<br/>ghi chú]
+    InputAmount --> ValidateAmount{Số tiền hợp lệ?<br/>1,000 ≤ x ≤ 50,000,000}
+    ValidateAmount -- Không --> ShowError2[Hiển thị lỗi:<br/>Số tiền không hợp lệ]
+    ShowError2 --> InputAmount
+    ValidateAmount -- Có --> CheckBalance{Số dư đủ?}
+    CheckBalance -- Không --> ShowError3[Hiển thị lỗi:<br/>Số dư không đủ]
+    ShowError3 --> InputAmount
+    CheckBalance -- Có --> InitiateTransfer[API: Initiate Transfer<br/>Tạo Transaction + OTP]
+
+    InitiateTransfer --> OTPScreen[Màn hình nhập OTP]
+    OTPScreen --> InputOTP[Nhập mã OTP 6 số]
+    InputOTP --> VerifyOTP[API: Verify OTP]
+    VerifyOTP --> OTPValid{OTP hợp lệ?}
+    OTPValid -- Hết hạn --> OTPExpired{Gửi lại OTP?}
+    OTPExpired -- Có --> InitiateTransfer
+    OTPExpired -- Không --> CancelTx1[Hủy giao dịch]
+    CancelTx1 --> Dashboard
+
+    OTPValid -- Sai, còn lượt --> InputOTP
+    OTPValid -- Sai, hết lượt --> CancelTx2[Hủy giao dịch:<br/>Vượt quá số lần thử]
+    CancelTx2 --> Dashboard
+
+    OTPValid -- Đúng --> ExecuteTransfer[DB Transaction:<br/>Trừ ví sender<br/>Cộng ví receiver]
+    ExecuteTransfer --> TxSuccess{Thành công?}
+    TxSuccess -- Không --> ShowError4[Hiển thị lỗi hệ thống]
+    ShowError4 --> Dashboard
+    TxSuccess -- Có --> SuccessScreen[Màn hình thành công ✅<br/>Reference code]
+    SuccessScreen --> NotifyReceiver[Socket.IO:<br/>Thông báo người nhận 🔔]
+    NotifyReceiver --> Dashboard
+
+    ReceiveMoney --> ReceiveOption{Chọn cách nhận}
+    ReceiveOption --> ShowQR[Tạo mã QR]
+    ReceiveOption --> ShareInfo[Chia sẻ SĐT/Email]
+    ShowQR --> WaitPayment[Chờ thanh toán]
+    ShareInfo --> WaitPayment
+    WaitPayment --> ReceiveNotif[Nhận thông báo<br/>chuyển tiền 🔔]
+    ReceiveNotif --> Dashboard
+
+    ViewHistory --> LoadHistory[API: Get transaction history]
+    LoadHistory --> ShowHistory[Hiển thị danh sách<br/>giao dịch]
+    ShowHistory --> Dashboard
+
+    style Start fill:#10B981,color:#fff
+    style SuccessScreen fill:#10B981,color:#fff
+    style ShowError1 fill:#EF4444,color:#fff
+    style ShowError2 fill:#EF4444,color:#fff
+    style ShowError3 fill:#EF4444,color:#fff
+    style ShowError4 fill:#EF4444,color:#fff
+    style CancelTx1 fill:#F59E0B,color:#fff
+    style CancelTx2 fill:#F59E0B,color:#fff
+    style NotifyReceiver fill:#3B82F6,color:#fff
+    style ReceiveNotif fill:#3B82F6,color:#fff

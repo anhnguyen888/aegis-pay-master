@@ -1,0 +1,33 @@
+flowchart TD
+    Start([POST /api/transfer/initiate]) --> AuthCheck{JWT Token hợp lệ?}
+    AuthCheck -- Không --> Return401[Return 401:<br/>Unauthorized]
+    AuthCheck -- Có --> ExtractUser[Extract user_id<br/>từ JWT payload]
+    ExtractUser --> GetSenderWallet[Query sender wallet<br/>từ user_id]
+    GetSenderWallet --> WalletActive{Wallet status<br/>= active?}
+    WalletActive -- Không --> Return403_1[Return 403:<br/>Wallet frozen/closed]
+    WalletActive -- Có --> ValidateInput{Validate input:<br/>receiver_id, amount}
+    ValidateInput -- Không hợp lệ --> Return400_1[Return 400:<br/>Validation error]
+    ValidateInput -- Hợp lệ --> CheckLimits{Amount trong giới hạn?<br/>1,000 ≤ x ≤ 50,000,000}
+    CheckLimits -- Không --> Return400_2[Return 400:<br/>Amount out of range]
+    CheckLimits -- Có --> CheckSelf{sender ≠ receiver?}
+    CheckSelf -- Không --> Return400_3[Return 400:<br/>Cannot transfer to self]
+    CheckSelf -- Có --> CheckBalance{balance >= amount?}
+    CheckBalance -- Không --> Return400_4[Return 400:<br/>Insufficient balance]
+    CheckBalance -- Có --> GetReceiverWallet[Query receiver wallet]
+    GetReceiverWallet --> ReceiverActive{Receiver wallet<br/>active?}
+    ReceiverActive -- Không --> Return400_5[Return 400:<br/>Receiver wallet inactive]
+    ReceiverActive -- Có --> GenRefCode[Generate reference_code<br/>AP + timestamp + random]
+    GenRefCode --> CreateTx[INSERT transaction<br/>status = pending]
+    CreateTx --> GenOTP[Generate OTP 6 digits]
+    GenOTP --> SaveOTP[INSERT otp<br/>expires_at = NOW + 5min]
+    SaveOTP --> Return200[Return 200:<br/>transaction_id<br/>otp_expires_in: 300]
+
+    style Start fill:#6366F1,color:#fff
+    style Return200 fill:#10B981,color:#fff
+    style Return401 fill:#EF4444,color:#fff
+    style Return403_1 fill:#EF4444,color:#fff
+    style Return400_1 fill:#EF4444,color:#fff
+    style Return400_2 fill:#EF4444,color:#fff
+    style Return400_3 fill:#EF4444,color:#fff
+    style Return400_4 fill:#EF4444,color:#fff
+    style Return400_5 fill:#EF4444,color:#fff

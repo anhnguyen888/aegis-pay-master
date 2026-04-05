@@ -1,0 +1,33 @@
+flowchart TD
+    Start([Nhận yêu cầu<br/>Verify OTP]) --> FetchOTP[Query OTP từ DB<br/>theo user_id + transaction_id]
+    FetchOTP --> OTPExists{OTP tồn tại?}
+    OTPExists -- Không --> Return400_1[Return 400:<br/>OTP not found]
+    OTPExists -- Có --> CheckVerified{Đã verified?}
+    CheckVerified -- Có --> Return400_2[Return 400:<br/>OTP already used]
+    CheckVerified -- Không --> CheckExpiry{Hết hạn?<br/>NOW > expires_at}
+    CheckExpiry -- Có --> MarkExpired[Update transaction<br/>status = cancelled]
+    MarkExpired --> Return400_3[Return 400:<br/>OTP expired]
+    CheckExpiry -- Không --> CheckAttempts{attempt_count >= 3?}
+    CheckAttempts -- Có --> MarkCancelled[Update transaction<br/>status = cancelled]
+    MarkCancelled --> Return400_4[Return 400:<br/>Max attempts exceeded]
+    CheckAttempts -- Không --> CompareCode{otp_code == input?}
+    CompareCode -- Không --> IncrAttempt[attempt_count += 1]
+    IncrAttempt --> CalcRemaining[remaining = 3 - attempt_count]
+    CalcRemaining --> Return400_5[Return 400:<br/>Invalid OTP<br/>remaining attempts]
+    CompareCode -- Có --> MarkVerified[Update OTP:<br/>is_verified = true]
+    MarkVerified --> BeginTx[BEGIN DB TRANSACTION]
+    BeginTx --> DebitSender[UPDATE sender wallet<br/>balance -= amount]
+    DebitSender --> CreditReceiver[UPDATE receiver wallet<br/>balance += amount]
+    CreditReceiver --> CompleteTx[UPDATE transaction<br/>status = completed<br/>completed_at = NOW]
+    CompleteTx --> CommitTx[COMMIT]
+    CommitTx --> EmitEvent[Socket.IO emit<br/>transfer:received]
+    EmitEvent --> Return200[Return 200:<br/>Transfer completed ✅]
+
+    style Start fill:#6366F1,color:#fff
+    style Return200 fill:#10B981,color:#fff
+    style Return400_1 fill:#EF4444,color:#fff
+    style Return400_2 fill:#EF4444,color:#fff
+    style Return400_3 fill:#EF4444,color:#fff
+    style Return400_4 fill:#EF4444,color:#fff
+    style Return400_5 fill:#F59E0B,color:#fff
+    style EmitEvent fill:#3B82F6,color:#fff

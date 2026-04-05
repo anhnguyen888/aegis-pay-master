@@ -1,0 +1,77 @@
+sequenceDiagram
+    actor Sender
+    participant App as Mobile App
+    participant API as Backend API
+    participant DB as PostgreSQL
+    participant OTP as OTP Service
+    participant WS as Socket.IO
+    actor Receiver
+
+    Note over Sender, Receiver: Phase 1 — Recipient Lookup
+
+    Sender->>App: Nhập SĐT/Email người nhận
+    App->>API: POST /api/transfer/lookup
+    API->>DB: SELECT user WHERE phone/email = ?
+    alt Tìm thấy người nhận
+        DB-->>API: User info
+        API-->>App: { name: "Bob T.", masked_phone: "****0002" }
+        App-->>Sender: Hiển thị thông tin người nhận
+    else Không tìm thấy
+        DB-->>API: null
+        API-->>App: 404 — Recipient not found
+        App-->>Sender: Thông báo lỗi
+    end
+
+    Note over Sender, Receiver: Phase 2 — Initiate Transfer
+
+    Sender->>App: Nhập số tiền + ghi chú
+    Sender->>App: Nhấn "Tiếp tục"
+    App->>API: POST /api/transfer/initiate
+    Note right of API: { receiver_id, amount, description }
+
+    API->>DB: SELECT balance FROM wallets WHERE user_id = sender
+    alt Số dư không đủ
+        DB-->>API: balance < amount
+        API-->>App: 400 — Insufficient balance
+        App-->>Sender: Thông báo "Số dư không đủ"
+    else Số dư đủ
+        API->>DB: INSERT INTO transactions (status='pending')
+        DB-->>API: transaction_id, reference_code
+        API->>OTP: Generate OTP 6 digits
+        OTP->>DB: INSERT INTO otps (expires_at = NOW + 5min)
+        API-->>App: { transaction_id, otp_expires_in: 300 }
+        App-->>Sender: Chuyển sang màn hình OTP
+    end
+
+    Note over Sender, Receiver: Phase 3 — OTP Verification & Execution
+
+    Sender->>App: Nhập mã OTP
+    App->>API: POST /api/transfer/verify-otp
+    Note right of API: { transaction_id, otp_code }
+
+    API->>DB: SELECT * FROM otps WHERE user_id = sender
+    alt OTP hết hạn
+        API-->>App: 400 — OTP expired
+        App-->>Sender: "Mã OTP đã hết hạn"
+    else OTP sai (attempt < 3)
+        API->>DB: UPDATE otps SET attempt_count += 1
+        API-->>App: 400 — Invalid OTP (attempts remaining)
+        App-->>Sender: "Sai mã OTP, còn N lần thử"
+    else OTP sai (attempt >= 3)
+        API->>DB: UPDATE transactions SET status = 'cancelled'
+        API-->>App: 400 — OTP max attempts exceeded
+        App-->>Sender: "Giao dịch bị hủy"
+    else OTP đúng
+        API->>DB: BEGIN TRANSACTION
+        API->>DB: UPDATE wallets SET balance = balance - amount (Sender)
+        API->>DB: UPDATE wallets SET balance = balance + amount (Receiver)
+        API->>DB: UPDATE transactions SET status = 'completed'
+        API->>DB: UPDATE otps SET is_verified = true
+        API->>DB: COMMIT
+        DB-->>API: Success
+        API-->>App: { status: "completed", reference_code }
+        App-->>Sender: Màn hình thành công ✅
+
+        API->>WS: emit("transfer:received")
+        WS->>Receiver: Real-time notification 🔔
+    end

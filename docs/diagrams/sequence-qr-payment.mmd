@@ -1,0 +1,35 @@
+sequenceDiagram
+    actor Receiver
+    participant RApp as Receiver App
+    participant API as Backend API
+    participant DB as PostgreSQL
+    actor Sender
+    participant SApp as Sender App
+
+    Note over Receiver, SApp: Phase 1 — Generate QR
+
+    Receiver->>RApp: Mở "Nhận tiền" / "Tạo QR"
+    Receiver->>RApp: Nhập số tiền (Optional)
+    RApp->>API: POST /api/qr/generate
+    Note right of API: { wallet_id, amount? }
+    API->>DB: INSERT INTO qr_payments (qr_data, amount, status='active')
+    DB-->>API: qr_id, qr_data
+    API-->>RApp: { qr_data (encoded JSON) }
+    RApp-->>Receiver: Hiển thị mã QR
+
+    Note over Receiver, SApp: Phase 2 — Scan & Pay
+
+    Sender->>SApp: Mở Camera / Scan QR
+    SApp->>SApp: Decode QR → { wallet_id, amount, qr_id }
+    SApp->>API: POST /api/qr/scan
+    API->>DB: SELECT qr_payment, wallet, user
+    DB-->>API: Recipient info + amount
+    API-->>SApp: { recipient_name, amount, qr_id }
+    SApp-->>Sender: Xác nhận thông tin thanh toán
+
+    Note over Receiver, SApp: Phase 3 — Execute (reuse transfer flow)
+
+    Sender->>SApp: Nhấn "Thanh toán"
+    SApp->>API: POST /api/transfer/initiate
+    Note right of API: { receiver_wallet_id, amount, type="qr_payment" }
+    Note over API, DB: Tiếp tục flow OTP + Execute như Send Money
